@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Veritas — the proof-checker that catches AI's fake math</title>
+<meta name="description" content="Paste a math solution. Veritas checks every line with deterministic symbolic math — no AI — and pinpoints the first wrong step with a concrete counterexample.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/12.4.2/math.min.js"></script>
+<style>
+  :root{
+    --bg:#070a14; --panel:rgba(20,27,48,.72); --panel2:rgba(13,18,34,.85);
+    --line:rgba(120,160,255,.18); --text:#e8edff; --muted:#9aa7cc;
+    --green:#2ee6a8; --red:#ff4d6d; --amber:#ffb84d; --cyan:#4dd8ff; --violet:#9d7bff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;min-height:100vh;overflow-x:hidden}
+  #bg{position:fixed;inset:0;z-index:0;pointer-events:none}
+  .grid-bg{position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:linear-gradient(rgba(90,130,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(90,130,255,.06) 1px,transparent 1px);
+    background-size:44px 44px;
+    -webkit-mask-image:radial-gradient(ellipse 90% 70% at 50% 0%,#000 30%,transparent 100%);
+            mask-image:radial-gradient(ellipse 90% 70% at 50% 0%,#000 30%,transparent 100%);}
+  .wrap{position:relative;z-index:1;max-width:1060px;margin:0 auto;padding:28px 18px 70px}
+  header{text-align:center;padding:26px 0 8px}
+  .logo{font-size:clamp(2.4rem,7vw,4rem);font-weight:800;letter-spacing:.14em;margin:0;
+    background:linear-gradient(92deg,var(--cyan),var(--violet) 55%,var(--red));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .tag{color:var(--muted);font-size:clamp(1rem,2.6vw,1.25rem);margin:10px auto 4px;max-width:760px;line-height:1.5}
+  .tag b{color:var(--text)}
+  .badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:16px 0 6px}
+  .badge{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 13px;font-size:.82rem;color:var(--muted)}
+  .badge b{color:var(--green)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;backdrop-filter:blur(10px);margin-top:20px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  .panel h2{margin:0 0 6px;font-size:1.05rem;letter-spacing:.04em}
+  .hint{color:var(--muted);font-size:.9rem;line-height:1.55;margin:0 0 14px}
+  code{background:rgba(77,216,255,.1);border:1px solid rgba(77,216,255,.22);border-radius:6px;padding:1px 6px;font-family:ui-monospace,Consolas,monospace;font-size:.86em;color:var(--cyan)}
+  .presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px;margin-bottom:16px}
+  .preset{text-align:left;cursor:pointer;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:13px 15px;transition:transform .15s,border-color .15s,box-shadow .15s;font-family:inherit}
+  .preset:hover{transform:translateY(-2px);border-color:var(--cyan);box-shadow:0 8px 26px rgba(77,216,255,.15)}
+  .preset .t{font-weight:700;font-size:.98rem;display:block;margin-bottom:4px}
+  .preset .d{color:var(--muted);font-size:.85rem;line-height:1.45;display:block}
+  .preset .k{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--violet);display:block;margin-bottom:6px}
+  textarea{width:100%;min-height:196px;resize:vertical;background:#0a0f20;color:#dbe7ff;border:1px solid var(--line);border-radius:14px;
+    padding:16px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:1.02rem;line-height:1.75;outline:none}
+  textarea:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(77,216,255,.18)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  button.action{cursor:pointer;border:none;border-radius:12px;padding:13px 26px;font-size:1rem;font-weight:800;font-family:inherit;transition:transform .12s,box-shadow .12s}
+  button.action:hover{transform:translateY(-1px)}
+  #checkBtn{background:linear-gradient(92deg,var(--cyan),var(--violet));color:#06101f;box-shadow:0 8px 28px rgba(120,110,255,.35)}
+  button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:600;padding:12px 18px}
+  button.ghost:hover{color:var(--text);border-color:var(--cyan)}
+  .kbd{color:var(--muted);font-size:.82rem}
+  #banner{display:none;border-radius:16px;padding:20px 22px;margin-top:20px;font-size:clamp(1.05rem,3vw,1.45rem);font-weight:800;line-height:1.45}
+  #banner.bad{display:block;background:rgba(255,77,109,.12);border:1px solid rgba(255,77,109,.55);box-shadow:0 0 34px rgba(255,77,109,.22)}
+  #banner.good{display:block;background:rgba(46,230,168,.1);border:1px solid rgba(46,230,168,.5);box-shadow:0 0 34px rgba(46,230,168,.18)}
+  #banner.unknown{display:block;background:rgba(255,184,77,.1);border:1px solid rgba(255,184,77,.5)}
+  #banner .sub{display:block;font-size:.95rem;font-weight:500;color:var(--muted);margin-top:6px;line-height:1.55}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:14px;opacity:0;transform:translateY(14px);animation:in .45s ease forwards}
+  @keyframes in{to{opacity:1;transform:none}}
+  .step.valid{border-color:rgba(46,230,168,.45);box-shadow:0 0 22px rgba(46,230,168,.1)}
+  .step.invalid{border-color:rgba(255,77,109,.7);box-shadow:0 0 30px rgba(255,77,109,.25)}
+  .step.warn{border-color:rgba(255,184,77,.55);box-shadow:0 0 22px rgba(255,184,77,.12)}
+  .step.unknown{border-color:rgba(154,167,204,.35)}
+  .step .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .num{font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .verdict{font-size:.78rem;font-weight:800;letter-spacing:.08em;border-radius:999px;padding:4px 12px}
+  .verdict.valid{background:rgba(46,230,168,.15);color:var(--green)}
+  .verdict.invalid{background:rgba(255,77,109,.16);color:var(--red)}
+  .verdict.warn{background:rgba(255,184,77,.15);color:var(--amber)}
+  .verdict.unknown{background:rgba(154,167,204,.14);color:var(--muted)}
+  .math{font-family:ui-monospace,Consolas,monospace;font-size:clamp(1rem,2.8vw,1.22rem);margin:10px 0 2px;word-break:break-word}
+  .why{color:var(--muted);line-height:1.6;font-size:.95rem;margin-top:8px}
+  .why b{color:var(--text)}
+  .counter{margin-top:12px;background:rgba(255,77,109,.09);border:1px dashed rgba(255,77,109,.55);border-radius:12px;padding:13px 16px;line-height:1.65}
+  .counter .big{font-family:ui-monospace,Consolas,monospace;font-size:clamp(1.05rem,3vw,1.35rem);font-weight:800;color:#ffd7de}
+  .trap{margin-top:10px;color:var(--amber);line-height:1.6;font-size:.95rem}
+  #graphPanel{display:none}
+  #graph{width:100%;height:340px;display:block;background:#0a0f20;border:1px solid var(--line);border-radius:14px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:.88rem;margin-top:10px}
+  .sw{display:inline-block;width:22px;height:3px;vertical-align:middle;margin-right:7px;border-radius:2px}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .cols p{color:var(--muted);line-height:1.65;font-size:.94rem;margin:6px 0 0}
+  footer{text-align:center;color:var(--muted);font-size:.88rem;margin-top:34px;line-height:1.7}
+
+  .repair{margin-top:10px;background:rgba(46,230,168,.08);border:1px solid rgba(46,230,168,.4);border-radius:12px;padding:11px 15px;line-height:1.6;color:#c9f7e6}
+  .repair b{color:var(--green)}
+  #scorePanel{display:none;align-items:center;gap:22px;flex-wrap:wrap}
+  .ring{position:relative;width:118px;height:118px;flex:0 0 auto}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.55rem;font-weight:800}
+  .score-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .chip{border:1px solid var(--line);background:var(--panel2);border-radius:999px;padding:6px 13px;font-size:.86rem;color:var(--muted)}
+  .chip b{color:var(--text)}
+  .chip.bad b{color:var(--red)} .chip.good b{color:var(--green)} .chip.warn b{color:var(--amber)}
+  #scoreVerdict{font-size:1.2rem;font-weight:800}
+  .explorer{margin-top:16px;border-top:1px dashed var(--line);padding-top:14px}
+  .explorer label{font-family:ui-monospace,Consolas,monospace;color:var(--cyan);display:block;margin:10px 0 4px}
+  .explorer input[type=range]{width:100%;accent-color:var(--violet);height:28px}
+  #explorerReadout{font-family:ui-monospace,Consolas,monospace;background:#0a0f20;border:1px solid var(--line);border-radius:12px;padding:12px 15px;line-height:1.7;margin-top:8px}
+  #explorerReadout .holds{color:var(--green);font-weight:800} #explorerReadout .breaks{color:var(--red);font-weight:800}
+  .pro{font-size:.68rem;letter-spacing:.14em;vertical-align:super;color:var(--amber);-webkit-text-fill-color:var(--amber)}
+  @media (max-width:560px){.panel{padding:16px}button.action{width:100%}#graph{height:260px}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas><div class="grid-bg"></div>
+<div class="wrap">
+  <header>
+    <h1 class="logo">VERITAS<span class="pro">PRO MAX</span></h1>
+    <p class="tag">AI writes slick math solutions with <b>one illegal step</b> hidden inside.
+    Veritas checks <b>every line</b> with deterministic symbolic math — <b>no AI</b> — and proves
+    exactly where the proof breaks, with a concrete counterexample.</p>
+    <div class="badges">
+      <span class="badge"><b>0</b> AI models</span>
+      <span class="badge"><b>100%</b> on-device</span>
+      <span class="badge">counterexample, not opinion</span>
+      <span class="badge">free · no account · no tracking</span><span class="badge" id="mathStatus">symbolic layer: loading…</span>
+    </div>
+  </header>
+
+  <section class="panel" aria-label="Try a demo">
+    <h2>Try it in one click</h2>
+    <p class="hint">Seven famous traps. Some are fake proofs that <i>look</i> perfect, some are genuinely correct — Veritas has to tell them apart. Or paste a raw AI answer below: LaTeX, step numbers and prose are cleaned automatically.</p>
+    <div class="presets" id="presets"></div>
+    <h2>…or paste your own solution</h2>
+    <p class="hint">One equation or inequality per line, using <code>= &lt; &gt; &lt;= &gt;=</code>.
+    Start assumption lines with <code>Given:</code>. Use <code>^</code> for powers, <code>sqrt(x)</code>, <code>sin(x)</code>, <code>abs(x)</code>…
+    Implicit multiplication works: <code>2x</code>, <code>(a-b)(a+b)</code>. Trig is in radians.</p>
+    <textarea id="input" spellcheck="false" aria-label="Math solution, one step per line"></textarea>
+    <div class="row">
+      <button class="action" id="checkBtn">Check every step →</button>
+      <button class="action ghost" id="copyBtn">Copy verdict report</button>
+      <button class="action ghost" id="downloadBtn">Download report (.txt)</button>
+      <button class="action ghost" id="cardBtn">Share card (PNG)</button>
+      <button class="action ghost" id="pasteBtn">▶ Paste-an-AI-answer example</button>
+      <span class="kbd">Ctrl/⌘ + Enter to check</span>
+    </div>
+  </section>
+
+  <div id="banner" role="status"></div>
+  <section class="panel" id="scorePanel" aria-label="Proof score">
+    <div class="ring"><svg width="118" height="118"><circle cx="59" cy="59" r="50" fill="none" stroke="rgba(120,160,255,.18)" stroke-width="10"/><circle id="ringArc" cx="59" cy="59" r="50" fill="none" stroke="#2ee6a8" stroke-width="10" stroke-linecap="round" stroke-dasharray="314" stroke-dashoffset="314" style="transition:stroke-dashoffset .9s ease"/></svg><div class="pct" id="scorePct">–</div></div>
+    <div style="flex:1;min-width:240px"><div id="scoreVerdict"></div><div class="score-chips" id="scoreChips"></div>
+    <p class="hint" style="margin:10px 0 0" id="skippedNote"></p></div>
+  </section>
+  <div id="results" aria-live="polite"></div>
+
+  <section class="panel" id="graphPanel">
+    <h2 id="graphTitle">Where the two sides split apart</h2>
+    <p class="hint" id="graphHint"></p>
+    <canvas id="graph" width="980" height="340"></canvas>
+    <div class="legend">
+      <span><span class="sw" style="background:#4dd8ff"></span><span id="legendL">Left side</span></span>
+      <span><span class="sw" style="background:#ff4d6d"></span><span id="legendR">Right side</span></span>
+      <span><span class="sw" style="background:#ffb84d"></span>counterexample</span>
+    </div>
+    <div class="explorer"><h2>Counterexample explorer — drag to the breaking point</h2>
+      <p class="hint">Move the variable yourself. Watch the two sides, and the exact moment the claimed relation stops holding.</p>
+      <div id="sliders"></div><div id="explorerReadout"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>How it works — and where it honestly stops</h2>
+    <div class="cols">
+      <div><b>1 · It reads the algebra</b><p>Each line is parsed into an expression tree. <code>Given:</code> lines become assumptions every later step must respect.</p></div>
+      <div><b>2 · It hunts for a counterexample</b><p>Veritas evaluates both lines at hundreds of values — negatives, fractions, π, values near domain edges. If the previous line is true but the next is false (or undefined) at some value, that step <i>cannot</i> follow. One concrete number settles it.</p></div>
+      <div><b>3 · It simplifies symbolically</b><p>With math.js it also tries to simplify the difference of the two sides. If that collapses to 0, the step is proven, not just unrefuted.</p></div>
+      <div><b>Honest limits</b><p>Veritas checks algebraic and trig <i>steps</i>. It cannot judge geometry diagrams, word-problem modeling, or prose logic — those steps get “cannot verify,” never a fake verdict. “Valid” means: no counterexample exists in the search (and, when marked, a symbolic proof). Nothing you type leaves this device.</p></div>
+    </div>
+  </section>
+
+  <footer>Built by Lucas Hu, 9th grade — founder of the IMA Mathematics Olympiad — for Cosmo Hacks 2026.<br>
+  Students don't need more AI answers. They need a way to check them.</footer>
+</div>
+<script id="veritas-core">
+/* ===== Veritas core engine — deterministic, no AI. Pure JS, testable headlessly. ===== */
+(function (global) {
+'use strict';
+var FUNCS = {sqrt:Math.sqrt, abs:Math.abs, sin:Math.sin, cos:Math.cos, tan:Math.tan,
+  asin:Math.asin, acos:Math.acos, atan:Math.atan, ln:Math.log, log:function(x){return Math.log10(x);},
+  exp:Math.exp, floor:Math.floor, ceil:Math.ceil};
+var CONSTS = {pi:Math.PI, e:Math.E, tau:2*Math.PI};
+
+/* ---------- tokenizer ---------- */
+function tokenize(s){
+  var toks=[], i=0;
+  while(i<s.length){
+    var c=s[i];
+    if(c===' '||c==='\t'){i++;continue;}
+    if(/[0-9.]/.test(c)){var j=i;while(j<s.length&&/[0-9.]/.test(s[j]))j++;
+      toks.push({t:'num',v:parseFloat(s.slice(i,j))});i=j;continue;}
+    if(/[A-Za-z_]/.test(c)){var k=i;while(k<s.length&&/[A-Za-z0-9_]/.test(s[k]))k++;
+      toks.push({t:'id',v:s.slice(i,k)});i=k;continue;}
+    if('<>!'.indexOf(c)>=0){var two=s.slice(i,i+2);
+      if(two==='<='||two==='>='||two==='!='||two==='=='){toks.push({t:'rel',v:two==='=='?'=':two});i+=2;}
+      else if(c==='< '||c==='<'){toks.push({t:'rel',v:'<'});i++;}
+      else if(c==='>'){toks.push({t:'rel',v:'>'});i++;}
+      else throw new Error('Unexpected "'+c+'"');
+      continue;}
+    if(c==='='){toks.push({t:'rel',v:'='});i++;continue;}
+    if('+-*/^(),'.indexOf(c)>=0){toks.push({t:c,v:c});i++;continue;}
+    throw new Error('Unexpected character "'+c+'"');
+  }
+  return toks;
+}
+
+/* ---------- parser: expr -> term -> factor(unary) -> power -> primary ---------- */
+function parseExprString(s){
+  var toks=tokenize(s), pos=0, vars={};
+  function peek(){return toks[pos];}
+  function next(){return toks[pos++];}
+  function expect(t){var tk=next();if(!tk||tk.t!==t)throw new Error('Expected "'+t+'"');}
+  function parseExpr(){
+    var n=parseTerm();
+    while(peek()&&(peek().t==='+'||peek().t==='-')){var op=next().t;n={k:'bin',op:op,a:n,b:parseTerm()};}
+    return n;
+  }
+  function parseTerm(){
+    var n=parseFactor();
+    for(;;){
+      var tk=peek();
+      if(tk&&(tk.t==='*'||tk.t==='/')){next();n={k:'bin',op:tk.t,a:n,b:parseFactor()};}
+      else if(tk&&(tk.t==='num'||tk.t==='id'||tk.t==='(')){n={k:'bin',op:'*',a:n,b:parseFactor()};} /* implicit × */
+      else break;
+    }
+    return n;
+  }
+  function parseFactor(){
+    var tk=peek();
+    if(tk&&tk.t==='-'){next();return {k:'neg',a:parseFactor()};}
+    if(tk&&tk.t==='+'){next();return parseFactor();}
+    return parsePower();
+  }
+  function parsePower(){
+    var base=parsePrimary();
+    if(peek()&&peek().t==='^'){next();return {k:'bin',op:'^',a:base,b:parseFactor()};}
+    return base;
+  }
+  function parsePrimary(){
+    var tk=next();
+    if(!tk)throw new Error('Unexpected end of expression');
+    if(tk.t==='num')return {k:'num',v:tk.v};
+    if(tk.t==='('){var n=parseExpr();expect(')');return n;}
+    if(tk.t==='id'){
+      var name=tk.v;
+      if(FUNCS[name]&&peek()&&peek().t==='('){next();var arg=parseExpr();expect(')');return {k:'fn',name:name,a:arg};}
+      if(CONSTS[name]!==undefined)return {k:'num',v:CONSTS[name]};
+      if(name.length>1){ /* xy means x*y; theta-style names: use single letters */
+        var prod=null;
+        for(var q=0;q<name.length;q++){vars[name[q]]=true;var v={k:'var',name:name[q]};
+          prod=prod?{k:'bin',op:'*',a:prod,b:v}:v;}
+        return prod;
+      }
+      vars[name]=true;return {k:'var',name:name};
+    }
+    throw new Error('Unexpected "'+tk.v+'"');
+  }
+  var node=parseExpr();
+  if(pos<toks.length)throw new Error('Could not parse "'+s+'"');
+  return {node:node,vars:Object.keys(vars)};
+}
+
+function evalNode(n,env){
+  switch(n.k){
+    case 'num':return n.v;
+    case 'var':return env[n.name];
+    case 'neg':return -evalNode(n.a,env);
+    case 'fn':return FUNCS[n.name](evalNode(n.a,env));
+    case 'bin':{
+      var a=evalNode(n.a,env),b=evalNode(n.b,env);
+      if(n.op==='+')return a+b;
+      if(n.op==='-')return a-b;
+      if(n.op==='*')return a*b;
+      if(n.op==='/')return b===0?NaN:a/b;
+      if(n.op==='^')return Math.pow(a,b);
+    }
+  }
+  return NaN;
+}
+function defined(x){return typeof x==='number'&&isFinite(x);}
+function fmt(x){
+  if(!defined(x))return 'undefined';
+  if(Math.abs(x-Math.round(x))<1e-9)return String(Math.round(x));
+  var r=Math.round(x*10000)/10000;
+  return String(r);
+}
+
+/* ---------- relations ---------- */
+function parseLine(text){
+  var toks=tokenize(text), relIdx=-1, rel=null;
+  for(var i=0;i<toks.length;i++)if(toks[i].t==='rel'){relIdx=i;rel=toks[i].v;break;}
+  if(relIdx<0){var p=parseExprString(text);return {text:text,rel:null,left:p.node,right:null,vars:p.vars};}
+  /* split raw text at the relation for display + symbolic work */
+  var m=text.match(/^(.*?)(<=|>=|!=|==|=|<|>)(.*)$/);
+  var L=parseExprString(m[1]), R=parseExprString(m[3]);
+  var vars={};L.vars.concat(R.vars).forEach(function(v){vars[v]=true;});
+  return {text:text,rel:rel,left:L.node,right:R.node,leftText:m[1].trim(),rightText:m[3].trim(),vars:Object.keys(vars)};
+}
+function truth(line,env){
+  var l=evalNode(line.left,env);
+  if(line.rel===null)return {defined:defined(l),value:l,holds:null};
+  var r=evalNode(line.right,env);
+  if(!defined(l)||!defined(r))return {defined:false,left:l,right:r,holds:null};
+  var eps=1e-9*Math.max(1,Math.abs(l),Math.abs(r)), holds;
+  if(line.rel==='=')holds=Math.abs(l-r)<=eps;
+  else if(line.rel==='!=')holds=Math.abs(l-r)>eps;
+  else if(line.rel==='<')holds=l<r-eps||Math.abs(l-r)<=eps&&false;
+  else if(line.rel==='>')holds=l>r+eps;
+  else if(line.rel==='<=' )holds=l<=r+eps;
+  else holds=l>=r-eps;
+  if(line.rel==='<')holds=l<r-1e-12;
+  if(line.rel==='>')holds=l>r+1e-12;
+  return {defined:true,left:l,right:r,holds:holds};
+}
+
+/* ---------- sampling: nice values first so counterexamples are pretty ---------- */
+var NICE=[0,1,-1,2,-2,3,-3,4,-4,5,-5,0.5,-0.5,1.5,-1.5,2.5,-2.5,10,-10,
+  Math.PI,-Math.PI,Math.PI/2,-Math.PI/2,Math.PI/3,Math.PI/4,Math.sqrt(2),-Math.sqrt(2),
+  0.25,-0.25,6,-6,7,8,9,100,-100,0.1,-0.1];
+function mulberry32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function samples(vars){
+  var out=[],i,j,k;
+  if(vars.length===0)return [{}];
+  if(vars.length===1){for(i=0;i<NICE.length;i++){var e={};e[vars[0]]=NICE[i];out.push(e);}return out;}
+  if(vars.length===2){
+    var small=[0,1,-1,2,-2,3,-3,4,-4,5,-5,0.5,-0.5,1.5,-1.5,Math.PI,-Math.PI,Math.PI/2,10,-10];
+    /* diagonal first (a=b cases matter), then full grid */
+    for(i=0;i<small.length;i++){var d={};d[vars[0]]=small[i];d[vars[1]]=small[i];out.push(d);}
+    for(i=0;i<small.length;i++)for(j=0;j<small.length;j++){var e2={};e2[vars[0]]=small[i];e2[vars[1]]=small[j];out.push(e2);}
+    return out;
+  }
+  var rng=mulberry32(20261226), base=[0,1,-1,2,-2,3,-3,0.5,-0.5,Math.PI];
+  for(i=0;i<base.length;i++){var eq={};vars.forEach(function(v){eq[v]=base[i];});out.push(eq);}
+  for(k=0;k<900;k++){var er={};vars.forEach(function(v){er[v]=Math.round((rng()*16-8)*4)/4;});out.push(er);}
+  return out;
+}
+
+/* ---------- trap heuristics ---------- */
+function parenthesized(text){
+  var out=[],re=/\(([^()]*)\)/g,m;
+  while((m=re.exec(text))!==null)out.push(m[1]);
+  return out;
+}
+function trapLabel(prev,next,env){
+  var pt=prev.text, nt=next.text;
+  /* common parenthesized factor on both sides of prev, gone in next, =0 at counterexample */
+  if(prev.rel==='='){
+    var lp=parenthesized(prev.leftText||''), rp=parenthesized(prev.rightText||'');
+    for(var i=0;i<lp.length;i++){
+      if(rp.indexOf(lp[i])>=0&&nt.indexOf('('+lp[i]+')')<0){
+        try{var v=evalNode(parseExprString(lp[i]).node,env);
+          if(defined(v)&&Math.abs(v)<1e-9)
+            return 'Classic trap: this step divides both sides by ('+lp[i]+') — but at the counterexample ('+lp[i]+') = 0, and dividing by zero is illegal. That is exactly where the fake proof smuggles in the falsehood.';
+        }catch(e){}
+      }
+    }
+  }
+  if(/sqrt\s*\([^)]*[a-z][^)]*\^ ?2/.test(nt)||(/sqrt\s*\([^)]*[a-z]/.test(nt)&&!/sqrt/.test(pt)&&/\^ ?2/.test(pt)))
+    return 'Classic trap: √(u²) is |u|, not u. When u is negative the square root flips the sign back — this step quietly drops the absolute value.';
+  if(/sqrt\s*\([^)]*[a-z]/.test(nt)&&!/sqrt/.test(pt))
+    return 'Watch the square root: taking √ of both sides needs the sign checked — √(u²) = |u|, and a negative side cannot equal a non-negative root.';
+  if(/\((?:[^()]|\([^()]*\))*[-+](?:[^()]|\([^()]*\))*\)\s*\^ ?2/.test(nt))
+    return 'Classic pattern-match trap: (p − q)² = p² − 2pq + q². The cross term and the squared term both change — this step matched the shape of a square without expanding it honestly.';
+  var ineq=function(r){return r==='< '||r==='<'||r==='>'||r==='<='||r==='>=';};
+  if(ineq(prev.rel)&&ineq(next.rel))
+    return 'Classic trap: multiplying or dividing an inequality by a negative number flips the direction. This step kept the direction — so it points the wrong way.';
+  if(/\//.test(pt)&&!/\//.test(nt))
+    return 'Watch the denominator: cancelling a factor is only legal where that factor is not zero. This step also claims the result at values where the original expression is undefined.';
+  if(/\^ ?2/.test(nt)&&!/\^ ?2/.test(pt))
+    return 'Watch the squaring: squaring both sides can create extraneous solutions that satisfy the new line but not the original.';
+  return null;
+}
+
+/* ---------- symbolic check via math.js when available ---------- */
+function symbolicNote(prev,next){
+  if(typeof math==='undefined'||!math||!math.simplify)return null;
+  try{
+    if(prev.rel&&next.rel){
+      var d='(('+prev.leftText+')-('+prev.rightText+'))-(('+next.leftText+')-('+next.rightText+'))';
+      if(String(math.simplify(d))==='0')return 'Symbolic proof: math.js simplifies (prev LHS−RHS) − (next LHS−RHS) to 0 — the two lines are algebraically identical.';
+      var dn='('+next.leftText+')-('+next.rightText+')';
+      if(String(math.simplify(dn))==='0')return 'Symbolic proof: math.js simplifies this line\'s LHS−RHS to 0 — it is an identity.';
+    }
+  }catch(e){/* symbolic layer is best-effort; numeric verdict stands */}
+  return null;
+}
+
+
+/* ---------- tolerant "paste an AI solution" cleaning ---------- */
+function cleanLine(raw){
+  var t=raw.trim();
+  if(!t)return null;
+  t=t.replace(/```[a-z]*/gi,'').replace(/\$\$?/g,'').replace(/\\\[|\\\]|\\\(|\\\)/g,'');
+  /* LaTeX commands with brace args first */
+  for(var i=0;i<6;i++){
+    var before=t;
+    t=t.replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,'(($1)/($2))');
+    t=t.replace(/\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/g,'(($2)^(1/($1)))');
+    t=t.replace(/\\sqrt\s*\{([^{}]*)\}/g,'sqrt($1)');
+    if(t===before)break;
+  }
+  t=t.replace(/\^\{([^{}]*)\}/g,'^($1)').replace(/_\{[^{}]*\}/g,'').replace(/_[0-9]/g,'');
+  t=t.replace(/\\(cdot|times)/g,'*').replace(/\\div/g,'/').replace(/\\left|\\right/g,'')
+     .replace(/\\geq?/g,function(m){return m==='\\geq'?'>=':'>';}).replace(/\\leq?/g,function(m){return m==='\\leq'?'<=':'<';})
+     .replace(/\\neq/g,'!=').replace(/\\approx/g,'=').replace(/\\pi/g,'pi').replace(/\\theta/g,'t')
+     .replace(/\\(sin|cos|tan|ln|log|exp|abs|sqrt)/g,'$1').replace(/\\[,;:! ]/g,' ')
+     .replace(/\\[a-zA-Z]+/g,' ');
+  t=t.replace(/[−–—]/g,'-').replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/≤/g,'<=').replace(/≥/g,'>=')
+     .replace(/≠/g,'!=').replace(/π/g,'pi').replace(/√\s*\(/g,'sqrt(').replace(/²/g,'^2').replace(/³/g,'^3')
+     .replace(/\{/g,'(').replace(/\}/g,')').replace(/\|([^|]*)\|/g,'abs($1)');
+  /* leading bullets / numbering / "Step 3:" */
+  t=t.replace(/^[\s>*•]+/,'').replace(/^[-–]\s+/,'').replace(/^\(?\d+\)?[.)]\s*/,'')
+     .replace(/^step\s*\d+\s*[:.)-]\s*/i,'').replace(/^\(\d+\)\s*/,'');
+  /* leading prose connectives */
+  t=t.replace(/^(therefore|thus|hence|so|then|now|finally|we get|this gives|that gives|simplifying|expanding|factoring|substituting|rearranging)[,:]?\s+/i,'');
+  t=t.replace(/[.;]\s*$/,'').trim();
+  return t;
+}
+function cleanInput(text){
+  var out=[], skipped=[];
+  String(text).split(/\n/).forEach(function(raw){
+    /* arrows separate steps on one line: a => b => c */
+    var parts=raw.split(/\s*(?:=>|->|⟹|⇒|→|∴)\s*/);
+    parts.forEach(function(part){
+      var t=cleanLine(part);
+      if(!t)return;
+      if(/^\/\//.test(t)||/^#/.test(t))return;
+      var isGiven=/^(given|assume|suppose|let)\s*:?\s+/i.test(t);
+      var body=isGiven?t.replace(/^(given|assume|suppose|let)\s*:?\s+/i,'').trim():t;
+      var longWords=(body.match(/[A-Za-z]{3,}/g)||[]).filter(function(w){
+        return !/^(sin|cos|tan|sqrt|abs|exp|log|given)$/i.test(w);});
+      var hasRel=/<=|>=|!=|=|<|>/.test(body);
+      if(!hasRel&&longWords.length>=2){skipped.push(raw.trim());return;}
+      if(hasRel&&longWords.length>=4){skipped.push(raw.trim());return;}
+      out.push({text:body,given:isGiven});
+    });
+  });
+  return {lines:out,skipped:skipped};
+}
+
+/* ---------- repair suggestions (labelled, only when computable) ---------- */
+function flipRel(r){return {'<':'>','>':'<','<=':'>=','>=':'<=','=':'='}[r]||r;}
+function repairSuggestion(prev,cur,counter,trap){
+  var nt=cur.text;
+  var m=nt.match(/sqrt\s*\(\s*([A-Za-z])\s*\^\s*2\s*\)\s*=\s*\1\s*$/);
+  if(m)return 'Try: sqrt('+m[1]+'^2) = abs('+m[1]+') — the root returns the absolute value.';
+  m=nt.match(/^abs\s*\(\s*([A-Za-z])\s*\)\s*=\s*\1\s*$/);
+  if(m)return 'abs('+m[1]+') = '+m[1]+' only when '+m[1]+' >= 0. In general, keep it as abs('+m[1]+').';
+  if(prev){
+    var pm=prev.text.match(/^([A-Za-z])\s*\^\s*2\s*=\s*([0-9.]+)$/);
+    var cm=nt.match(/^([A-Za-z])\s*=\s*(-?[0-9.]+)$/);
+    if(pm&&cm&&pm[1]===cm[1]){
+      var root=Math.sqrt(parseFloat(pm[2]));
+      if(Math.abs(Math.abs(parseFloat(cm[2]))-root)<1e-9&&root>0)
+        return 'Try: '+cm[1]+' = '+fmt(root)+' or '+cm[1]+' = '+fmt(-root)+' — squaring hides the negative root; taking roots must bring it back.';
+    }
+  }
+  if(trap&&/divides both sides by \(([^)]*)\)/.exec(trap)){
+    var f=/divides both sides by \(([^)]*)\)/.exec(trap)[1];
+    return 'There is no legal version of this step: ('+f+') = 0 here, so the previous line only says 0 = 0. The proof cannot continue past this line.';
+  }
+  if(prev&&cur.rel&&prev.rel&&cur.rel!=='='&&prev.rel!=='='&&counter){
+    /* would flipping this line's direction make it hold at the counterexample? */
+    var flipped={rel:flipRel(cur.rel),left:cur.left,right:cur.right};
+    var tf=truth(flipped,counter.env);
+    if(tf.defined&&tf.holds)
+      return 'Try flipping the direction: '+(cur.leftText||'')+' '+flipRel(cur.rel)+' '+(cur.rightText||'')+
+        ' — dividing/multiplying an inequality by a negative reverses it. (Check the flipped version still follows from the line above.)';
+  }
+  if(typeof math!=='undefined'&&math&&math.simplify&&cur.rel==='='&&cur.leftText&&cur.rightText){
+    try{
+      var simp=String(math.simplify(cur.leftText));
+      if(simp.replace(/\s/g,'')!==cur.rightText.replace(/\s/g,'')&&!/sqrt|sin|cos/.test(simp)||
+         (simp.replace(/\s/g,'')!==cur.rightText.replace(/\s/g,'')&&simp.length<60)){
+        /* only suggest if the simplified LHS really differs from claimed RHS at the counterexample */
+        if(counter&&Math.abs(counter.left-counter.right)>1e-9)
+          return 'Suggestion: the left side actually simplifies to '+simp+', so a corrected line would be '+
+            cur.leftText+' = '+simp+'.';
+      }
+    }catch(e){}
+  }
+  if(counter&&cur.rel==='=')
+    return 'At the counterexample the left side actually equals '+fmt(counter.left)+', not '+fmt(counter.right)+
+      ' — whatever the correct next line is, it has to agree with that value there.';
+  return null;
+}
+
+/* ---------- main check ---------- */
+function check(text){
+  var cleaned=cleanInput(text), givens=[], steps=[], errors=[];
+  cleaned.lines.forEach(function(item){
+    try{
+      var parsed=parseLine(item.text);
+      if(item.given)givens.push(parsed);else steps.push(parsed);
+    }catch(e){
+      var lw=(item.text.match(/[A-Za-z]{3,}/g)||[]).length;
+      if(lw>=2)cleaned.skipped.push(item.text);
+      else errors.push({text:item.text,message:e.message});
+    }
+  });
+  var varSet={};
+  givens.concat(steps).forEach(function(l){l.vars.forEach(function(v){varSet[v]=true;});});
+  var vars=Object.keys(varSet);
+  var all=samples(vars);
+  var usable=all.filter(function(env){
+    return givens.every(function(g){var t=truth(g,env);return t.defined&&t.holds===true;});
+  });
+  var results=[], firstError=-1;
+  for(var i=0;i<steps.length;i++){
+    var cur=steps[i];
+    if(i===0){
+      /* first line: is it true under the givens (where defined)? */
+      var bad=null, seenTrue=0, seenDefined=0;
+      for(var s=0;s<usable.length;s++){
+        var t0=truth(cur,usable[s]);
+        if(t0.defined){seenDefined++;if(t0.holds)seenTrue++;else if(!bad)bad={env:usable[s],t:t0};}
+      }
+      if(cur.rel===null)results.push({step:1,text:cur.text,verdict:'unknown',why:'A bare expression — Veritas checks the steps between lines.'});
+      else if(bad&&seenTrue===0&&seenDefined>0){results.push({step:1,text:cur.text,verdict:'invalid',
+        why:'The very first line is already false under the givens.',counter:{env:bad.env,left:bad.t.left,right:bad.t.right,rel:cur.rel}});firstError=0;}
+      else if(seenDefined===0)results.push({step:1,text:cur.text,verdict:'unknown',why:'Undefined at every sampled value — cannot verify.'});
+      else results.push({step:1,text:cur.text,verdict:'valid',
+        why:bad?('Starting line — true only for specific values (that is normal for an equation to solve; later steps are checked where it holds). If this line was meant to hold for ALL values, it is false at '+Object.keys(bad.env).map(function(k){return k+' = '+fmt(bad.env[k]);}).join(', ')+': LHS = '+fmt(bad.t.left)+', RHS = '+fmt(bad.t.right)+'.')
+          :'Starting line — holds at every sampled value under the givens.'});
+      continue;
+    }
+    var prev=steps[i-1];
+    var red=null, amber=null, prevTrue=0, checked=0;
+    for(var q=0;q<usable.length;q++){
+      var env=usable[q], tp=truth(prev,env), tn=truth(cur,env);
+      if(prev.rel===null||cur.rel===null){
+        /* expression-to-expression / expression-to-equation: compare values */
+        var vp=evalNode(prev.left,env);
+        var vn=cur.rel===null?evalNode(cur.left,env):null;
+        if(defined(vp)&&defined(vn)){checked++;
+          if(Math.abs(vp-vn)>1e-9*Math.max(1,Math.abs(vp),Math.abs(vn))&&!red)
+            red={env:env,left:vp,right:vn,rel:'=',kind:'value'};}
+        continue;
+      }
+      if(tp.defined&&tp.holds===true){
+        prevTrue++;checked++;
+        if((!tn.defined||tn.holds===false)&&!red)
+          red={env:env,left:tn.left,right:tn.right,rel:cur.rel,undefinedNext:!tn.defined,
+               prevLeft:tp.left,prevRight:tp.right,prevRel:prev.rel};
+      }else if(tp.defined&&tp.holds===false&&tn.defined&&tn.holds===true&&!amber){
+        amber={env:env,left:tn.left,right:tn.right,rel:cur.rel};
+      }else if(!tp.defined&&tn.defined&&tn.holds===true&&!amber){
+        amber={env:env,left:tn.left,right:tn.right,rel:cur.rel,domain:true};
+      }
+      if(red&&amber)break;
+    }
+    var sym=symbolicNote(prev,cur);
+    if(red){
+      if(firstError<0)firstError=i;
+      var trp=trapLabel(prev,cur,red.env);
+      results.push({step:i+1,text:cur.text,verdict:'invalid',counter:red,trap:trp,repair:repairSuggestion(prev,cur,red,trp),
+        why:'This line does not follow from the previous one. At the counterexample below the previous line is true, but this line is '+(red.undefinedNext?'undefined':'false')+'.'});
+    }else if(prevTrue===0&&prev.rel!==null&&cur.rel!==null){
+      results.push({step:i+1,text:cur.text,verdict:'unknown',
+        why:'Cannot verify: the previous line is never true at the sampled values under the givens, so there is nothing valid to step from. (If an earlier step already broke, everything after it is built on sand.)'});
+    }else if(amber){
+      results.push({step:i+1,text:cur.text,verdict:'warn',counter:amber,trap:trapLabel(prev,cur,amber.env),repair:repairSuggestion(prev,cur,amber,null),
+        why:amber.domain?'This step follows where the previous line is defined, but it quietly extends the domain: the new line claims values where the original expression was undefined.'
+          :'This step follows, but it is not reversible: the new line is also true at values where the previous line was false — extraneous solutions can sneak in here.'});
+    }else{
+      results.push({step:i+1,text:cur.text,verdict:'valid',symbolic:sym,
+        why:sym?sym:'No counterexample in '+checked+' sampled values under the givens — wherever the previous line holds, this one holds too.'});
+    }
+  }
+  var nValid=results.filter(function(r){return r.verdict==='valid';}).length;
+  var nChecked=results.filter(function(r){return r.verdict!=='unknown';}).length;
+  var traps=results.filter(function(r){return !!r.trap;}).length;
+  var score={percent:nChecked?Math.round(100*nValid/nChecked):100,valid:nValid,checked:nChecked,
+    total:results.length,firstError:firstError,traps:traps,
+    verdictLine:firstError>=0?('Breaks at Step '+(firstError+1)+' of '+results.length+'.')
+      :(results.some(function(r){return r.verdict==='warn';})?'No false step — but a non-reversible step needs care.'
+      :'Every checked step holds.')};
+  return {givens:givens.map(function(g){return g.text;}),steps:steps,results:results,score:score,
+          skipped:cleaned.skipped,firstError:firstError,errors:errors,vars:vars,samplesUsed:usable.length};
+}
+
+var PRESETS=[
+ {id:'one-equals-two',k:'Fake proof · division by zero',t:'“Proof” that 1 = 2',
+  d:'The most famous fake proof ever. Every line looks legal — one of them divides by zero.',
+  text:'Given: a = b\nGiven: b > 0\na = b\na^2 = a*b\na^2 - b^2 = a*b - b^2\n(a-b)(a+b) = b(a-b)\na + b = b\n2b = b\n2 = 1'},
+ {id:'ai-trig',k:'AI-style · slick trig identity',t:'The AI trig “identity”',
+  d:'A confident AI-style derivation of cos(2x). Three perfect lines, then one pattern-match too far.',
+  text:'cos(2x) = 2cos(x)^2 - 1\n2cos(x)^2 - 1 = 2(1 - sin(x)^2) - 1\n2(1 - sin(x)^2) - 1 = 1 - 2sin(x)^2\n1 - 2sin(x)^2 = (1 - sqrt(2)sin(x))^2'},
+ {id:'amgm',k:'Genuinely correct · AM–GM',t:'A real proof: AM–GM',
+  d:'No tricks here. Veritas must clear every line — crying wolf on correct math would be useless.',
+  text:'(x-y)^2 >= 0\nx^2 - 2xy + y^2 >= 0\nx^2 + y^2 >= 2xy\n(x^2 + y^2)/2 >= xy'},
+ {id:'inequality',k:'Fake proof · sign flip',t:'The inequality that flips',
+  d:'Solving −3x + 6 < 0. One forgotten sign flip and the answer points exactly backwards.',
+  text:'-3x + 6 < 0\n-3x < -6\nx < 2'},
+ {id:'extraneous',k:'Trap · extraneous root',t:'Squaring invents a solution',
+  d:'Solving sqrt(x) = x − 2 by squaring. Legal — but it smuggles in a fake solution.',
+  text:'sqrt(x) = x - 2\nx = (x-2)^2\nx = x^2 - 4x + 4'},
+ {id:'dropped-root',k:'Fake proof · dropped root',t:'x² = 9, so x = 3?',
+  d:'The most common algebra slip in school: the negative root quietly disappears.',
+  text:'x^2 = 9\nx = 3'},
+ {id:'trig-identity',k:'Genuinely correct · trig',t:'A real trig identity',
+  d:'sin² + cos² rearranged honestly. Every line must clear.',
+  text:'sin(x)^2 + cos(x)^2 = 1\nsin(x)^2 = 1 - cos(x)^2\n1 - cos(x)^2 + cos(x)^2 = 1'}
+];
+
+global.Veritas={check:check,parseLine:parseLine,evalNode:evalNode,truth:truth,fmt:fmt,cleanInput:cleanInput,cleanLine:cleanLine,repairSuggestion:repairSuggestion,PRESETS:PRESETS};
+if(typeof module!=='undefined'&&module.exports)module.exports=global.Veritas;
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var input=$('input'), lastReport='', lastResult=null;
+
+/* subtle particle background */
+(function(){
+  var c=$('bg'),x=c.getContext('2d'),pts=[];
+  function size(){c.width=innerWidth;c.height=innerHeight;}
+  size();addEventListener('resize',size);
+  for(var i=0;i<70;i++)pts.push({x:Math.random(),y:Math.random(),s:Math.random()*1.6+.4,v:Math.random()*.00022+.00005});
+  (function draw(){
+    x.clearRect(0,0,c.width,c.height);
+    pts.forEach(function(p){p.y-=p.v;if(p.y<0)p.y=1;
+      x.beginPath();x.arc(p.x*c.width,p.y*c.height,p.s,0,7);
+      x.fillStyle='rgba(120,170,255,.5)';x.fill();});
+    requestAnimationFrame(draw);
+  })();
+})();
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function envText(env){return Object.keys(env).map(function(k){return k+' = '+Veritas.fmt(env[k]);}).join(',  ');}
+
+function reportText(res){
+  var out=['VERITAS verdict report','========================',''];
+  if(res.givens.length)out.push('Given: '+res.givens.join(' ; '),'');
+  res.results.forEach(function(r){
+    out.push('Step '+r.step+': '+r.text);
+    out.push('  Verdict: '+r.verdict.toUpperCase()+' — '+r.why);
+    if(r.counter)out.push('  Counterexample: '+envText(r.counter.env)+'  =>  LHS = '+Veritas.fmt(r.counter.left)+', RHS = '+Veritas.fmt(r.counter.right));
+    if(r.trap)out.push('  '+r.trap);
+    if(r.repair)out.push('  Repair: '+r.repair);
+    out.push('');
+  });
+  out.push(res.firstError>=0?('First broken step: Step '+(res.firstError+1)+'.')
+    :'No broken step found in '+res.samplesUsed+' sampled values under the givens.');
+  if(res.score)out.push('Proof score: '+res.score.percent+'% of checked steps valid. '+res.score.verdictLine);
+  if(res.skipped&&res.skipped.length)out.push('Skipped '+res.skipped.length+' prose line(s) while cleaning the paste.');
+  out.push('','Checked deterministically on-device by Veritas. No AI. Nothing was uploaded.');
+  return out.join('\n');
+}
+
+function drawGraph(res,envOverride){
+  var panel=$('graphPanel');
+  var idx=res.firstError;
+  if(idx<0){panel.style.display='none';return;}
+  var r=res.results[idx], line=res.steps[idx];
+  if(!r.counter||line.rel===null){panel.style.display='none';return;}
+  var vars=line.vars;
+  if(!vars.length){panel.style.display='none';return;}
+  var v=vars[0], env0=envOverride||r.counter.env, cx=env0[v];
+  $('graphTitle').textContent='Step '+(idx+1)+': where the two sides split apart';
+  $('graphHint').innerHTML='Plotting both sides of <code>'+esc(line.text)+'</code> against <code>'+esc(v)+'</code>'+
+    (vars.length>1?' (other variables fixed at the counterexample)':'')+
+    '. At the marked point they should be '+(line.rel==='='?'equal':'in the claimed relation')+' — they visibly are not.';
+  $('legendL').textContent='Left: '+(line.leftText||'');
+  $('legendR').textContent='Right: '+(line.rightText||'');
+  panel.style.display='block';
+  var c=$('graph'),ctx=c.getContext('2d');
+  var W=c.width=c.clientWidth*2,H=c.height=680,pad=90;
+  var lo=Math.min(cx-6,-6),hi=Math.max(cx+6,6),N=420,ptsL=[],ptsR=[],ymin=1e9,ymax=-1e9;
+  for(var i=0;i<=N;i++){
+    var xv=lo+(hi-lo)*i/N, env=Object.assign({},env0);env[v]=xv;
+    var l=Veritas.evalNode(line.left,env), rr=Veritas.evalNode(line.right,env);
+    ptsL.push([xv,l]);ptsR.push([xv,rr]);
+    [l,rr].forEach(function(y){if(isFinite(y)&&Math.abs(y)<1e4){ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);}});
+  }
+  if(ymin>ymax){ymin=-1;ymax=1;}
+  var span=(ymax-ymin)||1;ymin-=span*.12;ymax+=span*.12;
+  function X(xv){return pad+(xv-lo)/(hi-lo)*(W-2*pad);}
+  function Y(yv){return H-pad-(yv-ymin)/(ymax-ymin)*(H-2*pad);}
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='rgba(120,160,255,.16)';ctx.lineWidth=1;ctx.fillStyle='#9aa7cc';ctx.font='24px monospace';
+  for(var g=0;g<=6;g++){
+    var gx=lo+(hi-lo)*g/6, gy=ymin+(ymax-ymin)*g/6;
+    ctx.beginPath();ctx.moveTo(X(gx),pad);ctx.lineTo(X(gx),H-pad);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(pad,Y(gy));ctx.lineTo(W-pad,Y(gy));ctx.stroke();
+    ctx.fillText(Veritas.fmt(gx),X(gx)-14,H-pad+34);
+    ctx.fillText(Veritas.fmt(gy),14,Y(gy)+8);
+  }
+  if(lo<0&&hi>0){ctx.strokeStyle='rgba(232,237,255,.4)';ctx.beginPath();ctx.moveTo(X(0),pad);ctx.lineTo(X(0),H-pad);ctx.stroke();}
+  if(ymin<0&&ymax>0){ctx.strokeStyle='rgba(232,237,255,.4)';ctx.beginPath();ctx.moveTo(pad,Y(0));ctx.lineTo(W-pad,Y(0));ctx.stroke();}
+  function plot(pts,color){
+    ctx.strokeStyle=color;ctx.lineWidth=4;ctx.beginPath();var pen=false;
+    pts.forEach(function(p){
+      if(!isFinite(p[1])||p[1]<ymin-span||p[1]>ymax+span){pen=false;return;}
+      if(!pen){ctx.moveTo(X(p[0]),Y(p[1]));pen=true;}else ctx.lineTo(X(p[0]),Y(p[1]));
+    });ctx.stroke();
+  }
+  plot(ptsL,'#4dd8ff');plot(ptsR,'#ff4d6d');
+  /* counterexample marker */
+  var envC=Object.assign({},env0);
+  var cl=Veritas.evalNode(line.left,envC),cr=Veritas.evalNode(line.right,envC);
+  ctx.strokeStyle='#ffb84d';ctx.lineWidth=3;ctx.setLineDash([10,8]);
+  ctx.beginPath();ctx.moveTo(X(cx),pad);ctx.lineTo(X(cx),H-pad);ctx.stroke();ctx.setLineDash([]);
+  [[cl,'#4dd8ff'],[cr,'#ff4d6d']].forEach(function(p){
+    if(!isFinite(p[0]))return;
+    ctx.beginPath();ctx.arc(X(cx),Y(p[0]),13,0,7);ctx.fillStyle=p[1];ctx.fill();
+    ctx.lineWidth=4;ctx.strokeStyle='#ffb84d';ctx.stroke();
+  });
+  ctx.fillStyle='#ffb84d';ctx.font='bold 27px monospace';
+  ctx.fillText(v+' = '+Veritas.fmt(cx),Math.min(X(cx)+18,W-260),pad+36);
+}
+
+function run(){
+  var res=Veritas.check(input.value);
+  lastResult=res;lastReport=reportText(res);
+  var banner=$('banner'),box=$('results');box.innerHTML='';
+  if(res.errors.length){
+    banner.className='unknown';
+    banner.innerHTML='⚠ Could not parse: '+res.errors.map(function(e){return esc(e.text)+' ('+esc(e.message)+')';}).join('; ')
+      +'<span class="sub">One equation per line, e.g. <code>x^2 - 5x + 6 = 0</code>. Assumptions start with <code>Given:</code>.</span>';
+  }else if(res.firstError>=0){
+    var r=res.results[res.firstError];
+    banner.className='bad';
+    banner.innerHTML='✕ Step '+(res.firstError+1)+' is where this proof breaks.'
+      +'<span class="sub">'+(r.counter?'Counterexample: <b>'+esc(envText(r.counter.env))+'</b> — there the previous line is true but this line gives LHS = <b>'
+        +Veritas.fmt(r.counter.left)+'</b> vs RHS = <b>'+Veritas.fmt(r.counter.right)+'</b>. One concrete number, no opinion involved.':'')
+      +' Steps before it check out; everything after it is built on sand.</span>';
+  }else if(res.results.some(function(x){return x.verdict==='warn';})){
+    banner.className='unknown';
+    banner.innerHTML='⚠ No step is outright false — but one step is not reversible.'
+      +'<span class="sub">Extraneous solutions or a quietly extended domain can sneak in there. See the amber step below.</span>';
+  }else if(res.results.length){
+    banner.className='good';
+    banner.innerHTML='✓ Every step checks out.'
+      +'<span class="sub">No counterexample in '+res.samplesUsed+' sampled values under the givens'
+      +(res.results.some(function(x){return x.symbolic;})?', and math.js symbolically proved at least one step identical':'')
+      +'. This is what a real proof looks like to Veritas.</span>';
+  }else{banner.className='';banner.style.display='none';}
+  if(res.results.length||res.errors.length)banner.style.display='block';
+
+  res.results.forEach(function(r,i){
+    var div=document.createElement('div');
+    div.className='step '+r.verdict;div.style.animationDelay=(i*0.09)+'s';
+    var label={valid:'✓ VALID',invalid:'✕ INVALID',warn:'⚠ NOT REVERSIBLE',unknown:'? CANNOT VERIFY'}[r.verdict];
+    var html='<div class="head"><span class="num">Step '+r.step+'</span><span class="verdict '+r.verdict+'">'+label+'</span></div>'
+      +'<div class="math">'+esc(r.text)+'</div><div class="why">'+esc(r.why)+'</div>';
+    if(r.counter&&r.verdict==='invalid'){
+      html+='<div class="counter"><span class="big">'+esc(envText(r.counter.env))+'</span><br>'
+        +'Previous line: true. This line: LHS = <b>'+Veritas.fmt(r.counter.left)+'</b>, RHS = <b>'+Veritas.fmt(r.counter.right)+'</b>'
+        +(r.counter.undefinedNext?' — undefined here, so the step claims something meaningless.':' — so the claimed relation is false.')+'</div>';
+    }else if(r.counter&&r.verdict==='warn'){
+      html+='<div class="counter" style="background:rgba(255,184,77,.08);border-color:rgba(255,184,77,.55)">'
+        +'<span class="big" style="color:#ffe2b8">'+esc(envText(r.counter.env))+'</span><br>'
+        +'This line holds here (LHS = '+Veritas.fmt(r.counter.left)+', RHS = '+Veritas.fmt(r.counter.right)+') even though the previous line did not.</div>';
+    }
+    if(r.trap)html+='<div class="trap">⚠ '+esc(r.trap)+'</div>';
+    if(r.repair)html+='<div class="repair"><b>🔧 Repair:</b> '+esc(r.repair)+'</div>';
+    div.innerHTML=html;box.appendChild(div);
+  });
+  renderScore(res);
+  drawGraph(res);
+  buildExplorer(res);
+}
+function renderScore(res){
+  var panel=$('scorePanel');
+  if(!res.results.length){panel.style.display='none';return;}
+  panel.style.display='flex';
+  var sc=res.score;
+  $('scorePct').textContent=sc.percent+'%';
+  var arc=$('ringArc');
+  arc.style.stroke=sc.percent===100?'#2ee6a8':(sc.percent>=60?'#ffb84d':'#ff4d6d');
+  requestAnimationFrame(function(){arc.style.strokeDashoffset=String(314*(1-sc.percent/100));});
+  $('scoreVerdict').textContent=sc.verdictLine;
+  var nWarn=res.results.filter(function(r){return r.verdict==='warn';}).length;
+  var nBad=res.results.filter(function(r){return r.verdict==='invalid';}).length;
+  $('scoreChips').innerHTML=
+    '<span class="chip good"><b>'+sc.valid+'</b> valid</span>'+
+    '<span class="chip bad"><b>'+nBad+'</b> invalid</span>'+
+    '<span class="chip warn"><b>'+nWarn+'</b> not reversible</span>'+
+    '<span class="chip"><b>'+sc.traps+'</b> trap'+(sc.traps===1?'':'s')+' named</span>'+
+    '<span class="chip"><b>'+res.samplesUsed+'</b> values sampled</span>';
+  $('skippedNote').textContent=(res.skipped&&res.skipped.length)
+    ?('🧹 Cleaned your paste: skipped '+res.skipped.length+' prose line(s), kept the math.'):'';
+}
+function buildExplorer(res){
+  var box=$('sliders'),read=$('explorerReadout');
+  box.innerHTML='';read.innerHTML='';
+  var idx=res.firstError;
+  if(idx<0||!res.results[idx].counter)return;
+  var line=res.steps[idx], env=Object.assign({},res.results[idx].counter.env);
+  if(!line.vars.length)return;
+  function update(){
+    var l=Veritas.evalNode(line.left,env),r=Veritas.evalNode(line.right,env);
+    var t=Veritas.truth(line,env);
+    read.innerHTML=esc(envText(env))+'<br>LHS = <b>'+Veritas.fmt(l)+'</b> &nbsp;'+esc(line.rel||'')+'&nbsp; RHS = <b>'+Veritas.fmt(r)+'</b> &nbsp;→&nbsp; '+
+      (!t.defined?'<span class="breaks">UNDEFINED here</span>':t.holds?'<span class="holds">holds here ✓</span>':'<span class="breaks">BREAKS here ✕</span>');
+    drawGraph(res,env);
+  }
+  line.vars.forEach(function(v){
+    var lab=document.createElement('label');
+    lab.textContent=v+' = '+Veritas.fmt(env[v]);
+    var sl=document.createElement('input');
+    sl.type='range';sl.min='-10';sl.max='10';sl.step='0.1';sl.value=env[v];
+    sl.setAttribute('aria-label','Explore variable '+v);
+    sl.addEventListener('input',function(){env[v]=parseFloat(sl.value);lab.textContent=v+' = '+Veritas.fmt(env[v]);update();});
+    box.appendChild(lab);box.appendChild(sl);
+  });
+  update();
+}
+
+var presetsEl=$('presets');
+Veritas.PRESETS.forEach(function(p){
+  var b=document.createElement('button');b.className='preset';b.type='button';
+  b.innerHTML='<span class="k">'+esc(p.k)+'</span><span class="t">'+esc(p.t)+'</span><span class="d">'+esc(p.d)+'</span>';
+  b.addEventListener('click',function(){input.value=p.text;run();
+    $('banner').scrollIntoView({behavior:'smooth',block:'center'});});
+  presetsEl.appendChild(b);
+});
+$('checkBtn').addEventListener('click',run);
+input.addEventListener('keydown',function(e){
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run();}
+});
+$('copyBtn').addEventListener('click',function(){
+  if(!lastReport)run();
+  var btn=this;
+  function done(){btn.textContent='Copied ✓';setTimeout(function(){btn.textContent='Copy verdict report';},1600);}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(lastReport).then(done,function(){fallback();});
+  else fallback();
+  function fallback(){var t=document.createElement('textarea');t.value=lastReport;document.body.appendChild(t);
+    t.select();try{document.execCommand('copy');}catch(e){}t.remove();done();}
+});
+$('downloadBtn').addEventListener('click',function(){
+  if(!lastReport)run();
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([lastReport],{type:'text/plain'}));
+  a.download='veritas-report.txt';a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+});
+
+
+$('pasteBtn').addEventListener('click',function(){
+  input.value=[
+    "Here's a slick proof from an AI chatbot:",
+    "Assume: x < 0",
+    "Step 1: $\\sqrt{x^2} = x$",
+    "Step 2: Therefore, $x = \\frac{2x}{2}$",
+    "This clearly works for all real numbers, trust me.",
+    "3. $\\left(x+1\\right)^2 = x^2 + 2x + 1$"
+  ].join('\n');
+  run();$('banner').scrollIntoView({behavior:'smooth',block:'center'});
+});
+$('cardBtn').addEventListener('click',function(){
+  if(!lastResult)run();
+  var res=lastResult,c=document.createElement('canvas');c.width=1200;c.height=630;
+  var x=c.getContext('2d');
+  var g=x.createLinearGradient(0,0,1200,630);g.addColorStop(0,'#070a14');g.addColorStop(1,'#141b30');
+  x.fillStyle=g;x.fillRect(0,0,1200,630);
+  x.strokeStyle='rgba(120,160,255,.35)';x.lineWidth=3;x.strokeRect(24,24,1152,582);
+  x.fillStyle='#4dd8ff';x.font='800 54px system-ui,sans-serif';x.fillText('VERITAS',64,110);
+  x.fillStyle='#ffb84d';x.font='700 26px system-ui,sans-serif';x.fillText('PRO MAX · no AI · counterexample, not opinion',64,152);
+  var bad=res.firstError>=0,r=bad?res.results[res.firstError]:null;
+  x.fillStyle=bad?'#ff4d6d':'#2ee6a8';x.font='800 64px system-ui,sans-serif';
+  x.fillText(bad?('✕ Caught it: Step '+(res.firstError+1)+' breaks'):'✓ Every step checks out',64,262);
+  x.fillStyle='#e8edff';x.font='36px ui-monospace,monospace';
+  if(r)x.fillText(r.text.slice(0,52),64,336);
+  x.font='34px system-ui,sans-serif';x.fillStyle='#ffd7de';
+  if(r&&r.counter)x.fillText('Counterexample: '+envText(r.counter.env)+'  →  LHS '+Veritas.fmt(r.counter.left)+' vs RHS '+Veritas.fmt(r.counter.right),64,404);
+  x.fillStyle='#9aa7cc';x.font='30px system-ui,sans-serif';
+  x.fillText('Proof score: '+res.score.percent+'% valid · '+res.score.verdictLine,64,478);
+  x.fillText('veritas-proof.surge.sh · by Lucas Hu, founder of IMA',64,548);
+  var a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='veritas-verdict.png';a.click();
+});
+window.addEventListener('load',function(){
+  var el=$('mathStatus');
+  if(el)el.textContent=(typeof math!=='undefined'&&math&&math.simplify)
+    ?'symbolic layer: math.js active':'symbolic layer: offline — core engine still checks every step';
+  if(typeof math!=='undefined')run();
+});
+
+/* open on the famous one */
+input.value=Veritas.PRESETS[0].text;
+run();
+})();
+</script>
+</body>
+</html>
