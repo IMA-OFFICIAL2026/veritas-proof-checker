@@ -125,5 +125,22 @@ expect('score: AM-GM 100%', r.score.percent === 100 && r.score.firstError === -1
 r = Veritas.check(Veritas.PRESETS[0].text);
 expect('score: 1=2 breaks at step 5, traps>=1', r.score.firstError === 4 && r.score.traps >= 1 && r.score.percent < 100, r.score);
 
+// --- file upload (.txt/.md/.tex, on-device) ---
+expect('upload: .txt/.md/.tex accepted (any case)',
+  ['sol.txt','sol.MD','proof.tex'].every(n => Veritas.validateUpload(n, 500).ok));
+expect('upload: photo/PDF rejected with clear error',
+  !Veritas.validateUpload('scratch.png', 500).ok && /not a supported file/.test(Veritas.validateUpload('a.pdf', 1).error));
+expect('upload: >200KB rejected, exactly 200KB ok, empty rejected',
+  !Veritas.validateUpload('big.txt', 200 * 1024 + 1).ok &&
+  Veritas.validateUpload('ok.txt', 200 * 1024).ok &&
+  !Veritas.validateUpload('empty.txt', 0).ok);
+const uploaded = Veritas.prepareUploadedText('\uFEFFStep 1: $x^2 = 9$\r\nStep 2: $x = 3$\r\n');
+expect('upload: BOM/CRLF normalized, line count correct',
+  uploaded.indexOf('\uFEFF') === -1 && uploaded.indexOf('\r') === -1 &&
+  Veritas.summarizeFileText(uploaded).lines === 2, JSON.stringify(uploaded));
+r = Veritas.check(uploaded);
+expect('upload: uploaded .tex-style text runs through paste-cleaning + check (dropped root caught)',
+  r.firstError === 1 && r.results[1].counter.env.x === -3, verdicts(r));
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

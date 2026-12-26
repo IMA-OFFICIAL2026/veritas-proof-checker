@@ -43,6 +43,10 @@
   textarea{width:100%;min-height:196px;resize:vertical;background:#0a0f20;color:#dbe7ff;border:1px solid var(--line);border-radius:14px;
     padding:16px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:1.02rem;line-height:1.75;outline:none}
   textarea:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(77,216,255,.18)}
+  textarea.dragover{border-color:var(--cyan);border-style:dashed;box-shadow:0 0 0 4px rgba(77,216,255,.3);background:#0d1730}
+  #uploadStatus{display:none;margin-top:12px;border-radius:12px;padding:11px 15px;line-height:1.55;font-size:.94rem}
+  #uploadStatus.ok{display:block;background:rgba(46,230,168,.08);border:1px solid rgba(46,230,168,.4);color:#c9f7e6}
+  #uploadStatus.error{display:block;background:rgba(255,77,109,.1);border:1px solid rgba(255,77,109,.55);color:#ffd7de}
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
   button.action{cursor:pointer;border:none;border-radius:12px;padding:13px 26px;font-size:1rem;font-weight:800;font-family:inherit;transition:transform .12s,box-shadow .12s}
   button.action:hover{transform:translateY(-1px)}
@@ -122,13 +126,17 @@
     <h2>Try it in one click</h2>
     <p class="hint">Seven famous traps. Some are fake proofs that <i>look</i> perfect, some are genuinely correct — Veritas has to tell them apart. Or paste a raw AI answer below: LaTeX, step numbers and prose are cleaned automatically.</p>
     <div class="presets" id="presets"></div>
-    <h2>…or paste your own solution</h2>
+    <h2>…or paste / upload your own solution</h2>
     <p class="hint">One equation or inequality per line, using <code>= &lt; &gt; &lt;= &gt;=</code>.
     Start assumption lines with <code>Given:</code>. Use <code>^</code> for powers, <code>sqrt(x)</code>, <code>sin(x)</code>, <code>abs(x)</code>…
-    Implicit multiplication works: <code>2x</code>, <code>(a-b)(a+b)</code>. Trig is in radians.</p>
-    <textarea id="input" spellcheck="false" aria-label="Math solution, one step per line"></textarea>
+    Implicit multiplication works: <code>2x</code>, <code>(a-b)(a+b)</code>. Trig is in radians.
+    Or <b>upload / drag &amp; drop</b> a <code>.txt</code>, <code>.md</code> or <code>.tex</code> file (max 200 KB) onto the box — it is read and checked entirely on your device; nothing leaves it.</p>
+    <textarea id="input" spellcheck="false" aria-label="Math solution, one step per line. You can also drop a .txt, .md or .tex file here."></textarea>
+    <div id="uploadStatus" role="status" aria-live="polite"></div>
+    <input type="file" id="fileInput" accept=".txt,.md,.tex,text/plain,text/markdown,application/x-tex" hidden>
     <div class="row">
       <button class="action" id="checkBtn">Check every step →</button>
+      <button class="action ghost" id="uploadBtn">⬆ Upload solution (.txt/.md/.tex)</button>
       <button class="action ghost" id="copyBtn">Copy verdict report</button>
       <button class="action ghost" id="downloadBtn">Download report (.txt)</button>
       <button class="action ghost" id="cardBtn">Share card (PNG)</button>
@@ -605,7 +613,27 @@ var PRESETS=[
   text:'sin(x)^2 + cos(x)^2 = 1\nsin(x)^2 = 1 - cos(x)^2\n1 - cos(x)^2 + cos(x)^2 = 1'}
 ];
 
-global.Veritas={check:check,parseLine:parseLine,evalNode:evalNode,truth:truth,fmt:fmt,cleanInput:cleanInput,cleanLine:cleanLine,repairSuggestion:repairSuggestion,PRESETS:PRESETS};
+/* ---------- solution file upload (.txt/.md/.tex, read on-device) ---------- */
+var UPLOAD_MAX_BYTES=200*1024;
+function validateUpload(name,size){
+  var ext=String(name||'').toLowerCase().match(/\.(txt|md|tex)$/);
+  if(!ext)return {ok:false,error:'“'+name+'” is not a supported file. Upload a .txt, .md or .tex solution file (photos/PDFs cannot be read).'};
+  if(typeof size==='number'&&size>UPLOAD_MAX_BYTES)
+    return {ok:false,error:'“'+name+'” is '+Math.round(size/1024)+' KB — over the 200 KB limit. A solution file should be far smaller; check you picked the right file.'};
+  if(size===0)return {ok:false,error:'“'+name+'” is empty — there is no solution in it to check.'};
+  return {ok:true,ext:ext[1]};
+}
+function prepareUploadedText(text){
+  return String(text==null?'':text).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+}
+function summarizeFileText(text){
+  var t=prepareUploadedText(text).replace(/\n+$/,'');
+  var lines=t?t.split('\n'):[];
+  return {lines:lines.length,nonEmpty:lines.filter(function(l){return l.trim();}).length};
+}
+
+global.Veritas={check:check,parseLine:parseLine,evalNode:evalNode,truth:truth,fmt:fmt,cleanInput:cleanInput,cleanLine:cleanLine,repairSuggestion:repairSuggestion,PRESETS:PRESETS,
+  UPLOAD_MAX_BYTES:UPLOAD_MAX_BYTES,validateUpload:validateUpload,prepareUploadedText:prepareUploadedText,summarizeFileText:summarizeFileText};
 if(typeof module!=='undefined'&&module.exports)module.exports=global.Veritas;
 })(typeof window!=='undefined'?window:globalThis);
 </script>
@@ -821,6 +849,52 @@ Veritas.PRESETS.forEach(function(p){
   presetsEl.appendChild(b);
 });
 $('checkBtn').addEventListener('click',run);
+
+/* upload / drag-and-drop a solution file — read locally, never sent anywhere */
+function uploadStatus(msg,isError){
+  var el=$('uploadStatus');
+  el.textContent=msg;
+  el.className=isError?'error':'ok';
+}
+function handleSolutionFile(file,extraCount){
+  if(!file)return;
+  var v=Veritas.validateUpload(file.name,file.size);
+  if(!v.ok){uploadStatus('✕ '+v.error,true);return;}
+  var reader=new FileReader();
+  reader.onerror=function(){uploadStatus('✕ Could not read “'+file.name+'” on this device. Try pasting its contents instead.',true);};
+  reader.onload=function(){
+    var text=Veritas.prepareUploadedText(reader.result);
+    if(!text.trim()){uploadStatus('✕ “'+file.name+'” contains no text to check.',true);return;}
+    var info=Veritas.summarizeFileText(text);
+    input.value=text;
+    uploadStatus('📄 '+file.name+' · '+info.lines+' line'+(info.lines===1?'':'s')+
+      ' loaded and checked below — read entirely on your device, nothing was uploaded.'+
+      (extraCount?' (Only the first of '+(extraCount+1)+' dropped files was used.)':''),false);
+    run();
+    $('banner').scrollIntoView({behavior:'smooth',block:'center'});
+  };
+  reader.readAsText(file);
+}
+$('uploadBtn').addEventListener('click',function(){$('fileInput').click();});
+$('fileInput').addEventListener('change',function(){
+  handleSolutionFile(this.files&&this.files[0],0);
+  this.value=''; /* allow re-uploading the same file */
+});
+['dragenter','dragover'].forEach(function(ev){
+  input.addEventListener(ev,function(e){e.preventDefault();e.stopPropagation();input.classList.add('dragover');});
+});
+['dragleave','drop'].forEach(function(ev){
+  input.addEventListener(ev,function(e){e.preventDefault();e.stopPropagation();input.classList.remove('dragover');});
+});
+input.addEventListener('drop',function(e){
+  var files=e.dataTransfer&&e.dataTransfer.files;
+  if(files&&files.length)handleSolutionFile(files[0],files.length-1);
+  else uploadStatus('✕ That drop did not contain a file. Drop a .txt, .md or .tex solution file, or paste the text.',true);
+});
+/* a missed drop should not navigate away from the checker */
+['dragover','drop'].forEach(function(ev){
+  window.addEventListener(ev,function(e){e.preventDefault();});
+});
 input.addEventListener('keydown',function(e){
   if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run();}
 });

@@ -15,12 +15,13 @@ Veritas uses **no AI at all**. It is deterministic math running in your browser:
 ## Pro Max features
 
 - **Paste an AI answer directly** — LaTeX (`$\frac{a}{b}$`, `\sqrt{}`, `\left(\right)`), "Step 1:" numbering, arrows (`=>`, `->`, `∴`) and prose are cleaned automatically; skipped prose lines are counted and reported, never silently swallowed.
+- **Upload your own solution file** — click **Upload solution** or drag & drop a `.txt`, `.md` or `.tex` file (max 200 KB) onto the input box; it loads with file name + line count and is checked automatically, read entirely on-device (nothing leaves it).
 - **Repair suggestions** — a flagged step gets a corrected line when one is computable: `sqrt(x^2) = abs(x)`, flipped inequality direction, both roots of `x^2 = 9`, or an honest "no legal version of this step" for division by zero.
 - **Counterexample explorer** — sliders for the flagged step's variables with live LHS/RHS and a moving graph marker; drag to the exact breaking point yourself.
 - **Proof score** — animated ring: % of checked steps valid, first-error step, traps named, values sampled.
 - **Verdict share card** — one-click 1200×630 PNG ("Veritas caught it: Step 5 breaks at a = 1, b = 1") plus copy/download text report.
 - **Seven presets** — 1 = 2, AI trig identity, AM–GM, inequality flip, extraneous root from squaring, dropped negative root, and a correct trig identity.
-- **36 headless tests** (`node test.js`) on the exact engine shipped in the page.
+- **41 headless tests** (`node test.js`) on the exact engine shipped in the page.
 
 ## Demo script (2–3 minutes, per Cosmo rules — state division first)
 
@@ -48,7 +49,7 @@ Veritas checks algebraic and trig **steps**. It cannot judge geometry diagrams, 
 ## How to run / test
 
 - Open `index.html` in any browser, or visit the live link. No build step, no backend, $0 hosting.
-- `node test.js` extracts the exact core script shipped in `index.html` and runs 36 headless tests: all 7 presets (correct step flagged, correct counterexample, correct trap) plus correct/wrong identities, √(x²) sign, inequality flips both ways, division/domain trap, extraneous roots, Pythagorean identity, and equation solving. All 36 pass.
+- `node test.js` extracts the exact core script shipped in `index.html` and runs 41 headless tests: all 7 presets (correct step flagged, correct counterexample, correct trap) plus correct/wrong identities, √(x²) sign, inequality flips both ways, division/domain trap, extraneous roots, Pythagorean identity, and equation solving. All 41 pass.
 
 ## Tech
 

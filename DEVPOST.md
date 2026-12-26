@@ -26,6 +26,7 @@ Paste a multi-line math solution (one equation or inequality per line, assumptio
 - **The trap, named** — dividing by (a−b) which is 0, √(u²) = |u| sign drops, inequality sign flips, binomial-square pattern matching, extraneous roots from squaring, domain-extending cancellation.
 - **A graph of the split** — both sides of the broken step plotted against the variable, with the counterexample marked where the curves visibly diverge.
 - **Paste an AI answer directly** — LaTeX, "Step 1:" numbering, arrows and chatbot prose are cleaned automatically (skipped prose is counted, not hidden), so a raw ChatGPT solution can be checked as-is.
+- **Upload your own solution file** — an Upload button plus drag-and-drop onto the input box accepts `.txt`/`.md`/`.tex` (max 200 KB), shows the file name and line count, and checks it automatically; the file is read on-device and never sent anywhere.
 - **Repair suggestions** — corrected lines when computable (abs value restored, inequality flipped, both roots restored), or an honest "no legal version of this step."
 - **Counterexample explorer** — drag sliders for the flagged variables; LHS/RHS and the graph marker update live.
 - **Proof score + share card** — animated score ring and a one-click verdict PNG to send a friend or teacher.
@@ -34,7 +35,7 @@ Paste a multi-line math solution (one equation or inequality per line, assumptio
 - **Honest verdicts only** — Valid / Invalid / Not reversible / Cannot verify. Geometry, word problems, and prose logic get "cannot verify," never a fake verdict. Nothing you type leaves your device: no accounts, no tracking, no server.
 
 ## How we built it
-One static HTML file, no backend, $0 hosting. The core is a hand-written recursive-descent parser and evaluator (implicit multiplication like `2x` and `(a-b)(a+b)` included) plus a counterexample search engine: for each step it evaluates both lines at hundreds of values — negatives, fractions, π, √2, domain edges — trying nice values first so counterexamples come out as a = 1, b = 1 instead of a = 3.7182. `Given:` lines become assumptions that filter the search, which is exactly what exposes the 1 = 2 division trick. math.js (CDN) adds a symbolic layer that tries to simplify the difference of the two sides to 0; when it succeeds the step is marked symbolically proven. Trap-naming heuristics inspect the broken step (common factor that vanishes at the counterexample, √ of a square, inequality direction, …). The divergence graph is hand-drawn on canvas. The checking engine is a pure, separately testable script block: `node test.js` extracts the exact code shipped in the page and runs 36 headless tests — all seven presets plus identities, sign traps, extraneous roots, and equation solving. All 36 pass.
+One static HTML file, no backend, $0 hosting. The core is a hand-written recursive-descent parser and evaluator (implicit multiplication like `2x` and `(a-b)(a+b)` included) plus a counterexample search engine: for each step it evaluates both lines at hundreds of values — negatives, fractions, π, √2, domain edges — trying nice values first so counterexamples come out as a = 1, b = 1 instead of a = 3.7182. `Given:` lines become assumptions that filter the search, which is exactly what exposes the 1 = 2 division trick. math.js (CDN) adds a symbolic layer that tries to simplify the difference of the two sides to 0; when it succeeds the step is marked symbolically proven. Trap-naming heuristics inspect the broken step (common factor that vanishes at the counterexample, √ of a square, inequality direction, …). The divergence graph is hand-drawn on canvas. The checking engine is a pure, separately testable script block: `node test.js` extracts the exact code shipped in the page and runs 41 headless tests — all seven presets plus identities, sign traps, extraneous roots, and equation solving. All 41 pass.
 
 ## Challenges we ran into
 - **What does "this step follows" actually mean?** Multiplying both sides (a = b → a² = ab) is legal but not reversible; squaring is legal but admits extraneous roots; cancelling (x²−x)/(x−1) to x quietly extends the domain. Collapsing all of that into right/wrong would be dishonest, so Veritas has a separate "not reversible" warning with its own counterexample.
@@ -46,7 +47,7 @@ One static HTML file, no backend, $0 hosting. The core is a hand-written recursi
 - It catches the most famous fake proof in mathematics at the exact illegal step, names the trap (division by a−b = 0), and proves it with a = 1, b = 1.
 - It distinguishes a slick AI-style trig derivation from a genuinely correct AM–GM proof — red where it should be red, green where it should be green.
 - Zero AI, zero backend, zero tracking: deterministic math a student can trust precisely because it shows its evidence.
-- 36/36 headless tests passing on the exact engine code shipped in the page.
+- 36/41 headless tests passing on the exact engine code shipped in the page.
 
 ## What we learned
 - "Is this step valid?" is a subtler question than it looks — implication, equivalence, reversibility, and domain are four different things, and students get burned by exactly the gaps between them.
