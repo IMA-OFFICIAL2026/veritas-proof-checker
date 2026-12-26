@@ -142,5 +142,7 @@ r = Veritas.check(uploaded);
 expect('upload: uploaded .tex-style text runs through paste-cleaning + check (dropped root caught)',
   r.firstError === 1 && r.results[1].counter.env.x === -3, verdicts(r));
 
+expect('IMA Labs strip links all four apps + Daily + IMA site, reduced-motion CSS present', ['https://veritas-proof.surge.sh','https://ima-geometry-lab.surge.sh','https://ima-problem-twister.surge.sh','https://ima-feynman-coach.surge.sh','https://imadaily.surge.sh','https://ima-official-website.onrender.com'].every(u=>html.includes(u)) && html.includes('ima-labs-strip') && html.includes('prefers-reduced-motion'));
+expect('draft autosave wired (localStorage key + restore + clear)', html.includes('veritas-draft-v1') && html.includes('Draft restored') && html.includes('Clear draft'));
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

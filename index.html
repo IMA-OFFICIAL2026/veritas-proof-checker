@@ -105,8 +105,18 @@
   .pro{font-size:.68rem;letter-spacing:.14em;vertical-align:super;color:var(--amber);-webkit-text-fill-color:var(--amber)}
   @media (max-width:560px){.panel{padding:16px}button.action{width:100%}#graph{height:260px}}
 </style>
+<style id="ima-labs-strip-css">
+.ima-labs-strip{position:relative;z-index:50;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;padding:9px 12px;background:rgba(8,12,28,.88);border-bottom:1px solid rgba(120,160,255,.28);font:600 .82rem system-ui,sans-serif}
+.ima-labs-strip .brand{letter-spacing:.14em;color:#ffb84d;font-weight:900;margin-right:4px}
+.ima-labs-strip a{color:#c7d2f2;text-decoration:none;padding:5px 11px;border-radius:999px;border:1px solid rgba(120,160,255,.3)}
+.ima-labs-strip a:hover{border-color:#4dd8ff;color:#fff}
+.ima-labs-strip a[aria-current="page"]{background:rgba(77,216,255,.16);color:#fff;border-color:#4dd8ff}
+:focus-visible{outline:3px solid #4dd8ff;outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+</style>
 </head>
 <body>
+<nav class="ima-labs-strip" aria-label="IMA Labs — free math tools"><span class="brand">IMA LABS</span><a href="https://veritas-proof.surge.sh" aria-current="page">Veritas</a><a href="https://ima-geometry-lab.surge.sh">Geometry Lab</a><a href="https://ima-problem-twister.surge.sh">Problem Twister</a><a href="https://ima-feynman-coach.surge.sh">Feynman Coach</a><a href="https://imadaily.surge.sh">IMA Daily</a><a href="https://ima-official-website.onrender.com">IMA Olympiad</a></nav>
 <canvas id="bg"></canvas><div class="grid-bg"></div>
 <div class="wrap">
   <header>
@@ -957,6 +967,24 @@ window.addEventListener('load',function(){
 /* open on the famous one */
 input.value=Veritas.PRESETS[0].text;
 run();
+})();
+</script>
+<script id="veritas-autosave">
+(function(){var KEY='veritas-draft-v1',inp=document.getElementById('input');if(!inp)return;
+var note=document.createElement('div');note.id='draftNote';note.setAttribute('role','status');
+note.style.cssText='color:#9aa7cc;font-size:.85rem;margin-top:6px;min-height:1.1em';
+var up=document.getElementById('uploadStatus');if(up&&up.parentNode)up.parentNode.insertBefore(note,up.nextSibling);
+function show(msg){note.textContent=msg;}
+try{var saved=localStorage.getItem(KEY);
+ if(saved&&!inp.value.trim()){inp.value=saved;show('Draft restored from your last visit (saved only on this device). ');}
+}catch(e){}
+var clear=document.createElement('button');clear.type='button';clear.textContent='Clear draft';
+clear.style.cssText='margin-left:8px;background:none;border:1px solid rgba(120,160,255,.4);color:#c7d2f2;border-radius:999px;padding:2px 10px;cursor:pointer;font:inherit';
+clear.onclick=function(){inp.value='';try{localStorage.removeItem(KEY);}catch(e){}show('Draft cleared.');inp.focus();};
+note.appendChild(clear);
+var t=null;inp.addEventListener('input',function(){clearTimeout(t);t=setTimeout(function(){
+ try{if(inp.value.trim()){localStorage.setItem(KEY,inp.value);show('Draft autosaved on this device. ');note.appendChild(clear);}
+ else{localStorage.removeItem(KEY);show('');note.appendChild(clear);}}catch(e){}},400);});
 })();
 </script>
 </body>

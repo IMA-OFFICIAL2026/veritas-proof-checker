@@ -54,3 +54,5 @@ Veritas checks algebraic and trig **steps**. It cannot judge geometry diagrams, 
 ## Tech
 
 One static HTML file: vanilla HTML/CSS/JS, a hand-written expression parser/evaluator, math.js via CDN for symbolic simplification, canvas for the divergence graph. No frameworks, no backend, no AI.
+
+- Final pass (Dec 26, 2026): IMA Labs cross-link strip (all four apps + IMA Daily + IMA site), reduced-motion/focus-visible accessibility, and draft autosave/restore on-device with a Clear draft button.
